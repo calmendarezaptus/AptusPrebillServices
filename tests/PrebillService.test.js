@@ -123,3 +123,10 @@ test('crear devuelve la Prebill con ids_ignorados; IDs de ruta inválidos no lla
     assert.equal(g.calls.length, 0);
     assert.throws(() => new PrebillService('abc', { api: {} }), e => e.status === 400);
 });
+
+test('descuento/ajuste con 2 decimales y tipo de cambio con 6 no exactos en binario se aceptan', () => {
+    for (const v of [1.1, 1.15, 2.2, 0.29, 0.07, 1.12, 4.9, 8.05, 2.03]) assert.equal(validateDescuentoAjuste({ descuento_tipo: 'monto', descuento_valor: v }).descuento_valor, v);
+    for (const tc of [16.0005, 16.001, 17.9, 18.1234, 20.123456]) assert.equal(validateTipoCambio({ tipo_cambio: tc }).tipo_cambio, tc);
+    assert.throws(() => validateDescuentoAjuste({ descuento_tipo: 'monto', descuento_valor: 1.001 }));
+    assert.throws(() => validateTipoCambio({ tipo_cambio: 17.1234567 }));
+});

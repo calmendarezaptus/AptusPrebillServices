@@ -1,4 +1,5 @@
 import PrebillApiClient from '../core/PrebillApiClient.js';
+import { hasMaxDecimals } from '../core/http.js';
 
 // Prebills en ReportesSandbox. FASE 2 (aprobada por el usuario, 2026-11-13, opción "todo"):
 //   - Facturar (autorizada → facturada) CREA la factura en Books (borrador). Solo desde autorizada;
@@ -26,7 +27,7 @@ const orgId = value => typeof value === 'string' && /^\d{1,20}$/.test(value);
 const idParam = value => typeof value === 'string' && /^\d{1,12}$/.test(value);
 const has = (body, key) => Object.prototype.hasOwnProperty.call(body, key);
 const isObject = body => body && typeof body === 'object' && !Array.isArray(body);
-const money = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1e9 && Math.round(value * 100) === value * 100;
+const money = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1e9 && hasMaxDecimals(value);
 
 function idList(value, name) {
     if (value === undefined) return [];
@@ -88,7 +89,7 @@ export function validateTipoCambio(body) {
     if (!isObject(body) || !has(body, 'tipo_cambio')) throw new PrebillError('Indica tipo_cambio (o null para usar el FIX de Banxico).');
     const value = body.tipo_cambio;
     if (value === null) return { tipo_cambio: '' };
-    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 10000 || Math.round(value * 1e6) !== value * 1e6) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 10000 || !hasMaxDecimals(value, 6)) {
         throw new PrebillError('tipo_cambio debe ser un número mayor que cero, con máximo 6 decimales.');
     }
     return { tipo_cambio: value };

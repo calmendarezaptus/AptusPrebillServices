@@ -58,7 +58,10 @@ export default class PrebillApiClient {
                 : new PrebillApiError('No se pudo completar la operación en el servicio de Aptus.', 502);
             error.stage = stage;
             error.provider_status = status ?? null;
-            error.outcome_unknown = WRITES.has(method) && !cause.response;
+            // Escritura sin respuesta, o con 502/503/504 que no viene de la API (página del proxy, sin `error`
+            // en JSON): pudo guardarse. Un error en JSON de la API sí es un resultado conocido.
+            const gateway = status >= 502 && status <= 504 && !apiMessage;
+            error.outcome_unknown = WRITES.has(method) && (!cause.response || gateway);
             // Nunca se propaga `cause`: su config trae la URL y el token.
             throw error;
         }
