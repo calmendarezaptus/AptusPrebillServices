@@ -1,8 +1,8 @@
 {
   "source": "shared/catalyst-core/src",
   "files": {
-    "AuthService.js": "bb30194fc9920e399d831c86894bc779c828f59a5e8ba344dacdc7b21ae36957",
-    "DbConfigService.js": "e25380844ddcfd15bfca7160ccc7ce0f3eeb593a0193865a3754bd6257c4f3ce",
+    "AuthService.js": "fddced883c864cb853bd784cbf7424103450156c4814b2dcf42389576ba8b4d3",
+    "DbConfigService.js": "fcd639d05b57c26a6f6d1c72318104b193874f0852ade854dc1a85253e66d55e",
     "PrebillApiClient.js": "e7ac6f0c10a3d9f0470623d845a64e2d02c9fcf2a767502090e73d0f8a5bc9ca",
     "catalogs.js": "abc8bfedae26f973256358cdfba36c9216264722d8f2139a35d1ed4583cf4e46",
     "http.js": "635c6a13207bbe2789096ef0b5b7375203b76954c91eacca48fb3f6b724a1a29"

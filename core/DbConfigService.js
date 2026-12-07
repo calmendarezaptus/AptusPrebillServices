@@ -32,15 +32,33 @@ class DbConfigService {
             };
         }
 
-        // Si no existen, obtenemos de AuthService y Zoho API
+        // Si no existen, las leemos de Books. Si Books rechaza el token de Donatello (401 o código 57),
+        // withToken pide uno forzado y repite la lectura completa una vez.
         const authService = new AuthService(this.organizationId);
-        const accessToken = await authService.getAccessToken();
+        ({ tokenValue, endpointValue } = await authService.withToken(accessToken => this.readGlobalVars(accessToken)));
 
-        const response = await axios.get(`https://www.zohoapis.com/books/v3/cm_global_vars?organization_id=${this.organizationId}`, {
-            headers: {
-                'Authorization': `Zoho-oauthtoken ${accessToken}`
+        if (tokenValue && endpointValue) {
+            // Guardamos en caché por un límite de 6 horas (parámetro de expiración)
+            try {
+                await cacheSegment.put(tokenKey, tokenValue, 6);
+                await cacheSegment.put(endpointKey, endpointValue, 6);
+            } catch (error) {
+                console.error("Error al guardar en caché: ", error.message);
             }
-        });
+
+            return {
+                APTUS_MIRROR_DB_TOKEN: tokenValue,
+                APTUS_MIRROR_DB_ENDPOINT: endpointValue
+            };
+        }
+
+        throw new Error("No se pudo obtener APTUS_MIRROR_DB_TOKEN o APTUS_MIRROR_DB_ENDPOINT desde Zoho.");
+    }
+
+    // Lee el token y el endpoint de cm_global_vars con un access token de Books.
+    async readGlobalVars(accessToken) {
+        const headers = { 'Authorization': `Zoho-oauthtoken ${accessToken}` };
+        const response = await axios.get(`https://www.zohoapis.com/books/v3/cm_global_vars?organization_id=${this.organizationId}`, { headers });
 
         const records = response.data.module_records || [];
 
@@ -66,33 +84,14 @@ class DbConfigService {
 
         // Si existen, consultamos por su ID para obtener el cf_value
         const fetchRecordValue = async (recordId) => {
-            const res = await axios.get(`https://www.zohoapis.com/books/v3/cm_global_vars/${recordId}?organization_id=${this.organizationId}`, {
-                headers: {
-                    'Authorization': `Zoho-oauthtoken ${accessToken}`
-                }
-            });
+            const res = await axios.get(`https://www.zohoapis.com/books/v3/cm_global_vars/${recordId}?organization_id=${this.organizationId}`, { headers });
             return res.data.module_record_hash.cf_value;
         };
 
-        tokenValue = await fetchRecordValue(tokenRecordId);
-        endpointValue = await fetchRecordValue(endpointRecordId);
-
-        if (tokenValue && endpointValue) {
-            // Guardamos en caché por un límite de 6 horas (parámetro de expiración)
-            try {
-                await cacheSegment.put(tokenKey, tokenValue, 6);
-                await cacheSegment.put(endpointKey, endpointValue, 6);
-            } catch (error) {
-                console.error("Error al guardar en caché: ", error.message);
-            }
-
-            return {
-                APTUS_MIRROR_DB_TOKEN: tokenValue,
-                APTUS_MIRROR_DB_ENDPOINT: endpointValue
-            };
-        }
-
-        throw new Error("No se pudo obtener APTUS_MIRROR_DB_TOKEN o APTUS_MIRROR_DB_ENDPOINT desde Zoho.");
+        return {
+            tokenValue: await fetchRecordValue(tokenRecordId),
+            endpointValue: await fetchRecordValue(endpointRecordId)
+        };
     }
 }
 
