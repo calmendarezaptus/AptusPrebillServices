@@ -3,8 +3,9 @@
   "files": {
     "AuthService.js": "fddced883c864cb853bd784cbf7424103450156c4814b2dcf42389576ba8b4d3",
     "DbConfigService.js": "fcd639d05b57c26a6f6d1c72318104b193874f0852ade854dc1a85253e66d55e",
-    "PrebillApiClient.js": "e7ac6f0c10a3d9f0470623d845a64e2d02c9fcf2a767502090e73d0f8a5bc9ca",
+    "PrebillApiClient.js": "370c64fbfaba2961bd39dd34a7cb41024da7b8a7cbcbd46a339f9f0c1eea5bb4",
     "catalogs.js": "abc8bfedae26f973256358cdfba36c9216264722d8f2139a35d1ed4583cf4e46",
-    "http.js": "635c6a13207bbe2789096ef0b5b7375203b76954c91eacca48fb3f6b724a1a29"
+    "http.js": "635c6a13207bbe2789096ef0b5b7375203b76954c91eacca48fb3f6b724a1a29",
+    "pase.js": "1a69d6b7b17eb404091e4eba3d369ab6ab79854f8bb1229b8192683ae839b5ba"
   }
 }

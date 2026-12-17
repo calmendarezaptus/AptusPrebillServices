@@ -1,5 +1,6 @@
 import axios from 'axios';
 import DbConfigService from './DbConfigService.js';
+import { encabezadosUsuario } from './pase.js';
 
 // Cliente único hacia la API de ReportesSandbox. Usa la misma conexión que el catálogo genérico
 // (APTUS_MIRROR_DB_ENDPOINT / APTUS_MIRROR_DB_TOKEN en cm_global_vars), que ya responde con la
@@ -46,8 +47,10 @@ export default class PrebillApiClient {
         // Sin doble slash: el proxy de Apache lo interpreta como otro host.
         const url = String(connection.endpoint).replace(/\/+$/, '') + '/' + path.replace(/^\/+/, '');
         try {
-            // El token va en el query string: Apache no revisa headers.
-            const response = await this.http.request({ method, url, data, params: { ...params, token: connection.token }, timeout });
+            // El token va en el query string: Apache no revisa headers. El usuario de "Entrar con Zoho" (si hay pase)
+            // va en X-Aptus-Usuario-* para la bitácora de ReportesSandbox.
+            const headers = encabezadosUsuario();
+            const response = await this.http.request({ method, url, data, params: { ...params, token: connection.token }, timeout, ...(Object.keys(headers).length ? { headers } : {}) });
             if (typeof response.data !== 'object' || response.data === null) throw new Error('Respuesta no JSON.');
             return response.data;
         } catch (cause) {
