@@ -14,6 +14,15 @@ export const VIGENCIA_PASE_S = 8 * 3600;
 export const ENCABEZADO_PASE = 'x-aptus-pase';
 const PERTENENCIA_MS = 10 * 60 * 1000;
 const MODOS = new Set(['apagado', 'observar', 'exigir']);
+// Organizaciones con "Entrar con Zoho" encendido (APTUS_AUTH_ORGS: IDs separados por coma, o *). En las demás
+// el verificador queda apagado. Por omisión, solo Sandbox (decisión de Carlos, 2026-12-17).
+export const ORGS_AUTH_OMISION = '636939444';
+const lista = v => String(v ?? '').split(',').map(x => x.trim()).filter(Boolean);
+export function modoDe(org, { modo = process.env.APTUS_AUTH_MODO, orgs = process.env.APTUS_AUTH_ORGS } = {}) {
+    const activas = lista(orgs ?? ORGS_AUTH_OMISION);
+    if (!activas.includes('*') && !activas.includes(org)) return 'apagado';
+    return MODOS.has(modo) ? modo : 'observar';
+}
 
 const b64url = buffer => Buffer.from(buffer).toString('base64url');
 const llavePublica = kid => LLAVES_PUBLICAS[kid]
@@ -97,15 +106,16 @@ const MENSAJE_401 = 'Entra con Zoho para continuar.';
 const MENSAJE_403 = 'Tu usuario de Zoho no pertenece a esta organización.';
 
 // Middleware para todas las rutas /:organizationId/…
+//   APTUS_AUTH_ORGS: organizaciones con el verificador encendido (por omisión solo Sandbox); las demás, apagado
 //   APTUS_AUTH_MODO: apagado | observar (por omisión) | exigir
 //   APTUS_AUTH_EXIGIR_ORGS: IDs separados por coma, o *; en modo exigir solo esas organizaciones se bloquean.
-export function verificarPase({ modo, exigirOrgs, pertenencia = revisarPertenencia, log = console.log } = {}) {
+export function verificarPase({ modo, orgs, exigirOrgs, pertenencia = revisarPertenencia, log = console.log } = {}) {
     return async (req, res, next) => {
-        const modoActual = MODOS.has(modo ?? process.env.APTUS_AUTH_MODO) ? (modo ?? process.env.APTUS_AUTH_MODO) : 'observar';
         const org = req.path.split('/')[1];
         if (req.method === 'OPTIONS' || !isValidOrganizationId(org)) return next();
-        const lista = String(exigirOrgs ?? process.env.APTUS_AUTH_EXIGIR_ORGS ?? '').split(',').map(s => s.trim()).filter(Boolean);
-        const exigir = modoActual === 'exigir' && (lista.includes('*') || lista.includes(org));
+        const modoActual = modoDe(org, { modo: modo ?? process.env.APTUS_AUTH_MODO, orgs: orgs ?? process.env.APTUS_AUTH_ORGS });
+        const exigidas = lista(exigirOrgs ?? process.env.APTUS_AUTH_EXIGIR_ORGS);
+        const exigir = modoActual === 'exigir' && (exigidas.includes('*') || exigidas.includes(org));
 
         const texto = req.get(ENCABEZADO_PASE);
         let r = texto ? leerPase(texto) : { ok: false, motivo: 'sin_pase' };
@@ -132,7 +142,7 @@ export function verificarPase({ modo, exigirOrgs, pertenencia = revisarPertenenc
 export function usarPase(app, opciones) {
     app.use(verificarPase(opciones));
     app.get('/:organizationId/auth/yo', (req, res) => {
-        const modo = MODOS.has(process.env.APTUS_AUTH_MODO) ? process.env.APTUS_AUTH_MODO : 'observar';
+        const modo = modoDe(req.params.organizationId);
         res.set('Cache-Control', 'no-store');
         res.json({ usuario: usuarioActual(), modo });
     });
