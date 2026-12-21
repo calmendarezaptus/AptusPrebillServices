@@ -97,6 +97,32 @@ export async function revisarPertenencia(org, uid, { http = axios, auth = new Au
 }
 export const _olvidarPertenencias = () => memoria.clear();
 
+// ── Permisos por rol de Books (el rol viaja en el pase: user_role de Books) ──
+// Solo se restringen los roles de esta tabla; cualquier otro rol conserva acceso completo. Por función:
+//   'todo' | 'lectura' (solo GET) | { excepto: [[método, /ruta sin la organización/]] }. Función no listada: sin acceso.
+// GET /:org/auth/yo siempre se permite (la pantalla muestra quién entró).
+const RUTA_REEMBOLSO = /^\/gastos\/[^/]+\/reembolso\/?$/;
+export const PERMISOS_ROL = {
+    // Timekeeper (Carlos, 2026-12-21): capturas y calendarios de tiempos, gastos y honorarios fijos, y el calendario general.
+    timekeeper: {
+        time_entry_services: 'todo',
+        expense_services: { excepto: [['POST', RUTA_REEMBOLSO], ['DELETE', RUTA_REEMBOLSO]] },
+        fixed_fee_services: { excepto: [['POST', /^\/igualas\/generar\/?$/]] },
+        aptus_overview_services: 'lectura',
+    },
+};
+export const normalizarRol = rol => String(rol ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+export function rolPermite(rol, funcion, metodo, ruta) {
+    const reglas = PERMISOS_ROL[normalizarRol(rol)];
+    if (!reglas) return true;
+    if (metodo === 'GET' && /^\/auth\/yo\/?$/.test(ruta)) return true;
+    const regla = funcion ? reglas[funcion] : null;
+    if (!regla) return false;
+    if (regla === 'todo') return true;
+    if (regla === 'lectura') return metodo === 'GET' || metodo === 'HEAD';
+    return !regla.excepto.some(([m, re]) => m === metodo && re.test(ruta));
+}
+
 function falla(status, message) {
     const error = new Error(message);
     error.status = status; error.stage = 'auth'; error.outcome_unknown = false;
@@ -104,12 +130,15 @@ function falla(status, message) {
 }
 const MENSAJE_401 = 'Entra con Zoho para continuar.';
 const MENSAJE_403 = 'Tu usuario de Zoho no pertenece a esta organización.';
+export const MENSAJE_ROL = 'Tu rol no tiene acceso a esta pantalla.';
 
 // Middleware para todas las rutas /:organizationId/…
 //   APTUS_AUTH_ORGS: organizaciones con el verificador encendido (por omisión solo Sandbox); las demás, apagado
 //   APTUS_AUTH_MODO: apagado | observar (por omisión) | exigir
 //   APTUS_AUTH_EXIGIR_ORGS: IDs separados por coma, o *; en modo exigir solo esas organizaciones se bloquean.
-export function verificarPase({ modo, orgs, exigirOrgs, pertenencia = revisarPertenencia, log = console.log } = {}) {
+// funcion: nombre de la función (time_entry_services, …) para los permisos por rol. Con un pase válido, el rol se
+// aplica en observar y en exigir: quien entró con un rol restringido no ve lo que su rol no permite.
+export function verificarPase({ modo, orgs, exigirOrgs, funcion, pertenencia = revisarPertenencia, log = console.log } = {}) {
     return async (req, res, next) => {
         const org = req.path.split('/')[1];
         if (req.method === 'OPTIONS' || !isValidOrganizationId(org)) return next();
@@ -134,6 +163,11 @@ export function verificarPase({ modo, orgs, exigirOrgs, pertenencia = revisarPer
             }
         }
         const { uid, email, nombre, rol, exp } = r.pase;
+        const ruta = req.path.slice(org.length + 1) || '/';
+        if (!rolPermite(rol, funcion, req.method, ruta)) {
+            log('[pase] rol sin acceso', { org, rol, funcion: funcion ?? null, metodo: req.method, ruta });
+            return sendError(res, falla(403, MENSAJE_ROL), MENSAJE_ROL);
+        }
         return contexto.run({ usuario: { uid, email, nombre, rol, exp } }, next);
     };
 }
