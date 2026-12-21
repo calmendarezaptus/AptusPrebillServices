@@ -15,8 +15,8 @@ export const ENCABEZADO_PASE = 'x-aptus-pase';
 const PERTENENCIA_MS = 10 * 60 * 1000;
 const MODOS = new Set(['apagado', 'observar', 'exigir']);
 // Organizaciones con "Entrar con Zoho" encendido (APTUS_AUTH_ORGS: IDs separados por coma, o *). En las demás
-// el verificador queda apagado. Por omisión, solo Sandbox (decisión de Carlos, 2026-12-17).
-export const ORGS_AUTH_OMISION = '636939444';
+// el verificador queda apagado. Por omisión, Sandbox (decisión de Carlos, 2026-12-17) y RVA-MX (2026-12-21), en observar.
+export const ORGS_AUTH_OMISION = '636939444,948741930';
 const lista = v => String(v ?? '').split(',').map(x => x.trim()).filter(Boolean);
 export function modoDe(org, { modo = process.env.APTUS_AUTH_MODO, orgs = process.env.APTUS_AUTH_ORGS } = {}) {
     const activas = lista(orgs ?? ORGS_AUTH_OMISION);
