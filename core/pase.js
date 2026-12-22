@@ -4,6 +4,7 @@ import axios from 'axios';
 import AuthService from './AuthService.js';
 import { isValidOrganizationId, sendError } from './http.js';
 import { crearFuentePermisos, esAdministrador, pantallasVisibles, permisosDelRol, rutaPermitida, TABLA_FIJA } from './permisos.js';
+import { perfilPorOmision } from './perfil.js';
 
 // "Entrar con Zoho" (docs/DISENO_AUTH_ZOHO.md). El pase lo firma solo aptus_settings_services (/auth/callback)
 // con su llave privada Ed25519; aquí solo están las llaves públicas, así que ninguna función puede fabricar pases.
@@ -15,14 +16,26 @@ export const VIGENCIA_PASE_S = 8 * 3600;
 export const ENCABEZADO_PASE = 'x-aptus-pase';
 const PERTENENCIA_MS = 10 * 60 * 1000;
 const MODOS = new Set(['apagado', 'observar', 'exigir']);
-// Organizaciones con "Entrar con Zoho" encendido (APTUS_AUTH_ORGS: IDs separados por coma, o *). En las demás
-// el verificador queda apagado. Por omisión, Sandbox (decisión de Carlos, 2026-12-17) y RVA-MX (2026-12-21), en observar.
-export const ORGS_AUTH_OMISION = '636939444,948741930';
+// Modo de "Entrar con Zoho" de cada despacho: sale del perfil de su instancia (perfil.entrar_con_zoho, en
+// /config-despacho; src/perfil.js). Sin dato, apagado. Ningún despacho está escrito en el código.
+//   APTUS_AUTH_MODO=apagado: interruptor general, apaga todos.
+//   APTUS_AUTH_ORGS (si la función lo define): reemplaza al perfil con el esquema anterior: esas organizaciones en
+//   APTUS_AUTH_MODO (observar por omisión) y exigir solo en APTUS_AUTH_EXIGIR_ORGS. Sirve para pruebas o emergencias.
 const lista = v => String(v ?? '').split(',').map(x => x.trim()).filter(Boolean);
-export function modoDe(org, { modo = process.env.APTUS_AUTH_MODO, orgs = process.env.APTUS_AUTH_ORGS } = {}) {
-    const activas = lista(orgs ?? ORGS_AUTH_OMISION);
-    if (!activas.includes('*') && !activas.includes(org)) return 'apagado';
-    return MODOS.has(modo) ? modo : 'observar';
+const conLista = orgs => lista(orgs).length > 0;
+export function modoDe(org, { modo = process.env.APTUS_AUTH_MODO, orgs = process.env.APTUS_AUTH_ORGS, perfil = null } = {}) {
+    if (modo === 'apagado') return 'apagado';
+    if (conLista(orgs)) {
+        const activas = lista(orgs);
+        if (!activas.includes('*') && !activas.includes(org)) return 'apagado';
+        return MODOS.has(modo) ? modo : 'observar';
+    }
+    return MODOS.has(perfil?.entrar_con_zoho) ? perfil.entrar_con_zoho : 'apagado';
+}
+// Igual, leyendo el perfil de la instancia (con caché). Si no hay lista en el entorno, consulta el perfil.
+export async function modoDeOrg(org, { modo = process.env.APTUS_AUTH_MODO, orgs = process.env.APTUS_AUTH_ORGS, perfil: perfilDe = perfilPorOmision } = {}) {
+    const perfil = conLista(orgs) || modo === 'apagado' ? null : await perfilDe(org).catch(() => null);
+    return modoDe(org, { modo, orgs, perfil });
 }
 
 const b64url = buffer => Buffer.from(buffer).toString('base64url');
@@ -116,11 +129,14 @@ async function permisosPorOmision(org) {
 }
 export const permisosActuales = () => contexto.getStore()?.permisos ?? null;
 
-// ¿Se exige el pase en esta organización? (modo exigir y la organización en APTUS_AUTH_EXIGIR_ORGS)
-export function exigeEn(org, { modo, orgs, exigirOrgs } = {}) {
-    const modoActual = modoDe(org, { modo: modo ?? process.env.APTUS_AUTH_MODO, orgs: orgs ?? process.env.APTUS_AUTH_ORGS });
+// ¿Se exige el pase en esta organización? Con el perfil: si su modo es exigir. Con APTUS_AUTH_ORGS (esquema
+// anterior): modo exigir y la organización en APTUS_AUTH_EXIGIR_ORGS.
+export function exigeEn(org, { modo, orgs, exigirOrgs, perfil = null } = {}) {
+    const o = orgs ?? process.env.APTUS_AUTH_ORGS;
+    if (modoDe(org, { modo: modo ?? process.env.APTUS_AUTH_MODO, orgs: o, perfil }) !== 'exigir') return false;
+    if (!conLista(o)) return true;
     const exigidas = lista(exigirOrgs ?? process.env.APTUS_AUTH_EXIGIR_ORGS);
-    return modoActual === 'exigir' && (exigidas.includes('*') || exigidas.includes(org));
+    return exigidas.includes('*') || exigidas.includes(org);
 }
 
 function falla(status, message) {
@@ -133,18 +149,21 @@ const MENSAJE_403 = 'Tu usuario de Zoho no pertenece a esta organización.';
 export const MENSAJE_ROL = 'Tu rol no tiene acceso a esta pantalla.';
 
 // Middleware para todas las rutas /:organizationId/…
-//   APTUS_AUTH_ORGS: organizaciones con el verificador encendido (por omisión solo Sandbox); las demás, apagado
-//   APTUS_AUTH_MODO: apagado | observar (por omisión) | exigir
-//   APTUS_AUTH_EXIGIR_ORGS: IDs separados por coma, o *; en modo exigir solo esas organizaciones se bloquean.
+//   Modo por despacho: perfil.entrar_con_zoho de su instancia (apagado | observar | exigir); sin dato, apagado.
+//   APTUS_AUTH_MODO=apagado apaga todos; APTUS_AUTH_ORGS (+ APTUS_AUTH_MODO, APTUS_AUTH_EXIGIR_ORGS) reemplaza al perfil.
 // funcion: nombre de la función (time_entry_services, …) para los permisos por rol. Con un pase válido, el rol se
 // aplica en observar y en exigir: quien entró con un rol restringido no ve lo que su rol no permite.
 // permisos(org): tabla de permisos de la organización (por omisión, la consulta de la instancia con caché).
-export function verificarPase({ modo, orgs, exigirOrgs, funcion, pertenencia = revisarPertenencia, permisos: permisosDe = permisosPorOmision, log = console.log } = {}) {
+// perfil(org): perfil del despacho (por omisión, /config-despacho de la instancia con caché).
+export function verificarPase({ modo, orgs, exigirOrgs, funcion, pertenencia = revisarPertenencia, permisos: permisosDe = permisosPorOmision, perfil: perfilDe = perfilPorOmision, log = console.log } = {}) {
     return async (req, res, next) => {
         const org = req.path.split('/')[1];
         if (req.method === 'OPTIONS' || !isValidOrganizationId(org)) return next();
-        const modoActual = modoDe(org, { modo: modo ?? process.env.APTUS_AUTH_MODO, orgs: orgs ?? process.env.APTUS_AUTH_ORGS });
-        const exigir = exigeEn(org, { modo, orgs, exigirOrgs });
+        const m = modo ?? process.env.APTUS_AUTH_MODO, o = orgs ?? process.env.APTUS_AUTH_ORGS;
+        const perfil = conLista(o) || m === 'apagado' ? null : await perfilDe(org).catch(() => null);
+        const modoActual = modoDe(org, { modo: m, orgs: o, perfil });
+        const exigir = exigeEn(org, { modo: m, orgs: o, exigirOrgs, perfil });
+        if (modoActual === 'apagado' && !req.get(ENCABEZADO_PASE)) return next();
 
         const texto = req.get(ENCABEZADO_PASE);
         let r = texto ? leerPase(texto) : { ok: false, motivo: 'sin_pase' };
@@ -184,11 +203,13 @@ export function usarPase(app, opciones) {
     app.use(verificarPase(opciones));
     // { usuario, modo, exige, pantallas, permisos }: pantallas = claves del menú que ve (null = todas); permisos =
     // { pantallas: {clave: nivel}, acciones: {clave: bool} } o null si no tiene restricción.
-    app.get('/:organizationId/auth/yo', (req, res) => {
+    app.get('/:organizationId/auth/yo', async (req, res) => {
         const org = req.params.organizationId;
         const usuario = usuarioActual();
         res.set('Cache-Control', 'no-store');
         const permisos = usuario ? permisosActuales() : null;
-        res.json({ usuario, modo: modoDe(org), exige: exigeEn(org, opciones), pantallas: pantallasVisibles(permisos), permisos });
+        const m = opciones?.modo ?? process.env.APTUS_AUTH_MODO, o = opciones?.orgs ?? process.env.APTUS_AUTH_ORGS;
+        const perfil = conLista(o) || m === 'apagado' ? null : await (opciones?.perfil ?? perfilPorOmision)(org).catch(() => null);
+        res.json({ usuario, modo: modoDe(org, { modo: m, orgs: o, perfil }), exige: exigeEn(org, { ...opciones, modo: m, orgs: o, perfil }), pantallas: pantallasVisibles(permisos), permisos });
     });
 }

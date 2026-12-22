@@ -71,6 +71,9 @@ export const RUTAS = {
         ['GET', r('/abogados/:id'), ['abogados'], L],
         ['PATCH', r('/abogados/:id'), ['abogados'], M],
         ['POST', r('/abogados/:id/sincronizar-books'), ['abogados'], M],
+        // Moneda y perfil del despacho: los piden casi todas las pantallas (sin datos bancarios ni configuración).
+        ['GET', r('/monedas'), PANTALLAS, L],
+        ['GET', r('/perfil'), PANTALLAS, L],
         ['GET', r('/config-despacho'), ['despacho'], L],
         ['GET', r('/conceptos-factura'), ['despacho'], L],
         ['GET', r('/conceptos-factura/faltantes'), ['despacho'], L],
