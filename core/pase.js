@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import axios from 'axios';
 import AuthService from './AuthService.js';
 import { isValidOrganizationId, sendError } from './http.js';
+import { crearFuentePermisos, esAdministrador, pantallasVisibles, permisosDelRol, rutaPermitida, TABLA_FIJA } from './permisos.js';
 
 // "Entrar con Zoho" (docs/DISENO_AUTH_ZOHO.md). El pase lo firma solo aptus_settings_services (/auth/callback)
 // con su llave privada Ed25519; aquí solo están las llaves públicas, así que ninguna función puede fabricar pases.
@@ -65,6 +66,8 @@ export function encabezadosUsuario(usuario = usuarioActual()) {
         'X-Aptus-Usuario-Id': usuario.uid,
         'X-Aptus-Usuario-Email': encodeURIComponent(usuario.email ?? ''),
         'X-Aptus-Usuario-Nombre': encodeURIComponent(usuario.nombre ?? ''),
+        'X-Aptus-Usuario-Rol': encodeURIComponent(usuario.rol ?? ''),
+        'X-Aptus-Usuario-Rol-Id': String(usuario.rol_id ?? ''),
     };
 }
 
@@ -97,42 +100,21 @@ export async function revisarPertenencia(org, uid, { http = axios, auth = new Au
 }
 export const _olvidarPertenencias = () => memoria.clear();
 
-// ── Permisos por rol de Books (el rol viaja en el pase: user_role de Books) ──
-// Solo se restringen los roles de esta tabla; cualquier otro rol conserva acceso completo. Es la única tabla: la usan
-// las funciones para bloquear y el menú de Inicio (vía GET /:org/auth/yo) para mostrar solo lo permitido.
-//   funciones: 'todo' | 'lectura' (solo GET) | { excepto: [[método, /ruta sin la organización/]] }. No listada: sin acceso.
-//   pantallas: ids del menú de Inicio (UniversalAptusHome/src/lib/pantallas.ts) que el rol ve.
-// GET /:org/auth/yo siempre se permite (la pantalla muestra quién entró).
-const RUTA_REEMBOLSO = /^\/gastos\/[^/]+\/reembolso\/?$/;
-export const PERMISOS_ROL = {
-    // Timekeeper (Carlos, 2026-12-21): capturas y calendarios de tiempos, gastos y honorarios fijos, y el calendario general.
-    timekeeper: {
-        funciones: {
-            time_entry_services: 'todo',
-            expense_services: { excepto: [['POST', RUTA_REEMBOLSO], ['DELETE', RUTA_REEMBOLSO]] },
-            fixed_fee_services: { excepto: [['POST', /^\/igualas\/generar\/?$/]] },
-            aptus_overview_services: 'lectura',
+// ── Permisos por rol de Books (src/permisos.js; claves en docs/PERMISOS_CLAVES.md) ──
+// La tabla sale de GET /api/permisos de cada instancia (Panel de Aptus del servidor), en caché 5 min; si no responde,
+// la última copia; si nunca respondió o no tiene roles, TABLA_FIJA. El administrador de Books siempre ve todo.
+export { normalizarRol, TABLA_FIJA } from './permisos.js';
+let fuentePorOmision = null;
+async function permisosPorOmision(org) {
+    fuentePorOmision ??= crearFuentePermisos({
+        cargar: async o => {
+            const { default: PrebillApiClient } = await import('./PrebillApiClient.js');
+            return new PrebillApiClient(o).request('get', '/permisos', { timeout: 5000, stage: 'permisos' });
         },
-        pantallas: ['tiempo', 'gasto', 'fijo', 'cal-general', 'cal-tiempos', 'cal-gastos', 'cal-fijos'],
-    },
-};
-export const normalizarRol = rol => String(rol ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-export function rolPermite(rol, funcion, metodo, ruta) {
-    const reglas = PERMISOS_ROL[normalizarRol(rol)];
-    if (!reglas) return true;
-    if (metodo === 'GET' && /^\/auth\/yo\/?$/.test(ruta)) return true;
-    const regla = funcion ? reglas.funciones[funcion] : null;
-    if (!regla) return false;
-    if (regla === 'todo') return true;
-    if (regla === 'lectura') return metodo === 'GET' || metodo === 'HEAD';
-    return !regla.excepto.some(([m, re]) => m === metodo && re.test(ruta));
+    });
+    return fuentePorOmision(org);
 }
-
-// Pantallas del menú que ve el rol, o null si el rol no está restringido (ve todas).
-export function pantallasDeRol(rol) {
-    const reglas = PERMISOS_ROL[normalizarRol(rol)];
-    return reglas ? [...reglas.pantallas] : null;
-}
+export const permisosActuales = () => contexto.getStore()?.permisos ?? null;
 
 // ¿Se exige el pase en esta organización? (modo exigir y la organización en APTUS_AUTH_EXIGIR_ORGS)
 export function exigeEn(org, { modo, orgs, exigirOrgs } = {}) {
@@ -156,7 +138,8 @@ export const MENSAJE_ROL = 'Tu rol no tiene acceso a esta pantalla.';
 //   APTUS_AUTH_EXIGIR_ORGS: IDs separados por coma, o *; en modo exigir solo esas organizaciones se bloquean.
 // funcion: nombre de la función (time_entry_services, …) para los permisos por rol. Con un pase válido, el rol se
 // aplica en observar y en exigir: quien entró con un rol restringido no ve lo que su rol no permite.
-export function verificarPase({ modo, orgs, exigirOrgs, funcion, pertenencia = revisarPertenencia, log = console.log } = {}) {
+// permisos(org): tabla de permisos de la organización (por omisión, la consulta de la instancia con caché).
+export function verificarPase({ modo, orgs, exigirOrgs, funcion, pertenencia = revisarPertenencia, permisos: permisosDe = permisosPorOmision, log = console.log } = {}) {
     return async (req, res, next) => {
         const org = req.path.split('/')[1];
         if (req.method === 'OPTIONS' || !isValidOrganizationId(org)) return next();
@@ -180,23 +163,32 @@ export function verificarPase({ modo, orgs, exigirOrgs, funcion, pertenencia = r
             }
         }
         const { uid, email, nombre, rol, exp } = r.pase;
+        const rol_id = typeof r.pase.rol_id === 'string' ? r.pase.rol_id : '';
         const ruta = req.path.slice(org.length + 1) || '/';
-        if (!rolPermite(rol, funcion, req.method, ruta)) {
+        let permisos = null;
+        if (!esAdministrador(rol)) {
+            let tabla;
+            try { tabla = await permisosDe(org); } catch { tabla = TABLA_FIJA; }
+            permisos = permisosDelRol(tabla, { rol, rol_id });
+        }
+        if (!rutaPermitida(permisos, funcion, req.method, ruta, req.body)) {
             log('[pase] rol sin acceso', { org, rol, funcion: funcion ?? null, metodo: req.method, ruta });
             return sendError(res, falla(403, MENSAJE_ROL), MENSAJE_ROL);
         }
-        return contexto.run({ usuario: { uid, email, nombre, rol, exp } }, next);
+        return contexto.run({ usuario: { uid, email, nombre, rol, rol_id, exp }, permisos }, next);
     };
 }
 
 // Monta el verificador y GET /:organizationId/auth/yo. Va justo después de express.json(), antes de las rutas.
 export function usarPase(app, opciones) {
     app.use(verificarPase(opciones));
-    // { usuario, modo, exige, pantallas }: pantallas = ids del menú permitidos al rol, o null si ve todas.
+    // { usuario, modo, exige, pantallas, permisos }: pantallas = claves del menú que ve (null = todas); permisos =
+    // { pantallas: {clave: nivel}, acciones: {clave: bool} } o null si no tiene restricción.
     app.get('/:organizationId/auth/yo', (req, res) => {
         const org = req.params.organizationId;
         const usuario = usuarioActual();
         res.set('Cache-Control', 'no-store');
-        res.json({ usuario, modo: modoDe(org), exige: exigeEn(org, opciones), pantallas: usuario ? pantallasDeRol(usuario.rol) : null });
+        const permisos = usuario ? permisosActuales() : null;
+        res.json({ usuario, modo: modoDe(org), exige: exigeEn(org, opciones), pantallas: pantallasVisibles(permisos), permisos });
     });
 }

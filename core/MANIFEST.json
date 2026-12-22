@@ -6,6 +6,7 @@
     "PrebillApiClient.js": "370c64fbfaba2961bd39dd34a7cb41024da7b8a7cbcbd46a339f9f0c1eea5bb4",
     "catalogs.js": "abc8bfedae26f973256358cdfba36c9216264722d8f2139a35d1ed4583cf4e46",
     "http.js": "635c6a13207bbe2789096ef0b5b7375203b76954c91eacca48fb3f6b724a1a29",
-    "pase.js": "0d2b76cacf32559a9e279990fcd2c617871be1d9cebc374f9f53aa9bfe67fb16"
+    "pase.js": "52c7b0d036f2d6b789e3a25b6158fe2eb16acfa2b8eac6ce0b6e73895ebff055",
+    "permisos.js": "88ab0f7bdedf98a8469f22ae0fc16f8ccc23c9b59f899eddb35a103740283040"
   }
 }
