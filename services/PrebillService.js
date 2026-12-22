@@ -13,7 +13,8 @@ export class PrebillError extends Error {
     constructor(message, status = 400, extra = {}) { super(message); this.status = status; Object.assign(this, extra); }
 }
 
-export const MONEDAS = ['MXN', 'USD', 'EUR'];
+// Cualquier código ISO de 3 letras (DOP en Ríos Legal): ReportesSandbox decide cuáles tiene el despacho.
+export const esMoneda = value => typeof value === 'string' && /^[A-Z]{3}$/.test(value);
 export const EDITABLES = ['borrador', 'en_revision', 'autorizada'];
 export const AVANCES = ['en_revision', 'autorizada', 'facturada'];
 // Catalyst corta una función Advanced I/O a los 30 s: se espera a Books hasta 27 s y, si no
@@ -40,7 +41,7 @@ function idList(value, name) {
 export function validateCreate(body) {
     if (!isObject(body)) throw new PrebillError('Se requiere un objeto JSON.');
     if (typeof body.cliente_id !== 'string' || !/^\d{1,25}$/.test(body.cliente_id)) throw new PrebillError('cliente_id debe ser el ID del cliente en Books.');
-    if (!MONEDAS.includes(body.moneda)) throw new PrebillError('moneda debe ser MXN, USD o EUR.');
+    if (!esMoneda(body.moneda)) throw new PrebillError('moneda debe ser un código de 3 letras, como MXN, USD o DOP.');
     const payload = { cliente_id: body.cliente_id, moneda: body.moneda };
     for (const key of ['tiempo_id', 'gasto_id', 'cargo_fijo_id']) {
         const ids = idList(body[key], key);

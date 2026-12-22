@@ -20,7 +20,7 @@ const prebill = status => ({ 'get /prebills/7': { id: 7, status } });
 test('crear: cliente, moneda y al menos una línea; IDs enteros sin repetir', () => {
     assert.deepEqual(validateCreate({ cliente_id: '446794000018976759', moneda: 'MXN', tiempo_id: [80, 80, 81], gasto_id: [], extra: 1, cliente_nombre: 'X' }),
         { cliente_id: '446794000018976759', moneda: 'MXN', tiempo_id: [80, 81] });
-    for (const body of [{ moneda: 'MXN', tiempo_id: [1] }, { cliente_id: '1', moneda: 'COP', tiempo_id: [1] }, { cliente_id: '1', moneda: 'MXN' },
+    for (const body of [{ moneda: 'MXN', tiempo_id: [1] }, { cliente_id: '1', moneda: 'PESOS', tiempo_id: [1] }, { cliente_id: '1', moneda: 'MXN' },
         { cliente_id: '1', moneda: 'MXN', tiempo_id: ['1'] }, { cliente_id: '1', moneda: 'MXN', gasto_id: [0] }, { cliente_id: '1', moneda: 'MXN', gasto_id: 3 },
         { cliente_id: '1', moneda: 'MXN', tiempo_id: Array.from({ length: 501 }, (_, i) => i + 1) }, null]) {
         assert.throws(() => validateCreate(body), undefined, JSON.stringify(body)?.slice(0, 80));
