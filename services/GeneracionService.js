@@ -7,7 +7,8 @@ import { PrebillError } from './PrebillService.js';
 // repetirlo devuelve el mismo resultado). Las Prebills nacen en borrador: no escribe en Books.
 const orgId = v => typeof v === 'string' && /^\d{1,20}$/.test(v);
 const isDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
-const MONEDAS = ['MXN', 'USD', 'EUR'];
+// Cualquier código ISO de 3 letras (DOP en Ríos Legal): ReportesSandbox decide cuáles tiene el despacho.
+const esMoneda = value => typeof value === 'string' && /^[A-Z]{3}$/.test(value);
 const CLAVE = /^[cp]:[\w-]{1,30}:[A-Z]{3}$/;
 const SOLICITUD = /^[\w-]{8,100}$/;
 export const GENERAR_TIMEOUT = 25000;
@@ -30,7 +31,7 @@ export function validateFiltros(src = {}) {
         out.cliente_id = cliente_id;
     }
     if (moneda !== undefined && moneda !== null && moneda !== '') {
-        if (!MONEDAS.includes(moneda)) throw bad('moneda debe ser MXN, USD o EUR.');
+        if (!esMoneda(moneda)) throw bad('moneda debe ser un código de 3 letras, como MXN, USD o DOP.');
         out.moneda = moneda;
     }
     return out;

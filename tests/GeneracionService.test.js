@@ -4,11 +4,12 @@ import GeneracionService, { validateFiltros, validateGenerar } from '../services
 
 test('filtros: todo o rango completo; cliente y moneda opcionales', () => {
     assert.deepEqual(validateFiltros({}), {});
+    assert.deepEqual(validateFiltros({ moneda: 'DOP' }), { moneda: 'DOP' }); // Ríos Legal
     assert.deepEqual(validateFiltros({ desde: '2026-10-01', hasta: '2026-10-31', moneda: 'MXN', otro: 'x' }), { desde: '2026-10-01', hasta: '2026-10-31', moneda: 'MXN' });
     assert.throws(() => validateFiltros({ desde: '2026-10-01' }), /dos fechas/);
     assert.throws(() => validateFiltros({ desde: '2026-11-01', hasta: '2026-10-01' }), /posterior/);
     assert.throws(() => validateFiltros({ desde: '2026-02-30', hasta: '2026-03-01' }), /inválidas/);
-    assert.throws(() => validateFiltros({ moneda: 'GBP' }), /moneda/);
+    assert.throws(() => validateFiltros({ moneda: 'gbp' }), /moneda/);
     assert.throws(() => validateFiltros({ cliente_id: 'abc' }), /cliente_id/);
 });
 
