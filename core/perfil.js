@@ -15,8 +15,10 @@ const texto = (v, max = 40) => (typeof v === 'string' && v.trim() && v.trim().le
 // Respuesta de /config-despacho → perfil limpio. Acepta `perfil` (formato acordado) y, por compatibilidad,
 // `moneda_base`/`monedas` en el nivel superior. Lo desconocido o inválido queda en null (= sin dato).
 export function normalizarPerfil(data) {
-    const d = data && typeof data === 'object' ? data : {};
-    const p = d.perfil && typeof d.perfil === 'object' && !Array.isArray(d.perfil) ? d.perfil : {};
+    const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+    const d = obj(data) ?? {};
+    // `perfil` arriba (formato acordado) o dentro de `config` / `data`, según cómo responda cada instancia.
+    const p = obj(d.perfil) ?? obj(obj(d.config)?.perfil) ?? obj(obj(d.data)?.perfil) ?? obj(obj(obj(d.data)?.config)?.perfil) ?? {};
     const base = codigo(p.moneda_base ?? d.moneda_base);
     const lista = Array.isArray(p.monedas ?? d.monedas) ? (p.monedas ?? d.monedas).map(codigo).filter(Boolean) : [];
     const monedas = base ? [base, ...lista.filter((m, i) => m !== base && lista.indexOf(m) === i)] : [];
@@ -40,13 +42,14 @@ export function normalizarPerfil(data) {
 export function crearFuentePerfil({ cargar, ttlMs = 5 * 60 * 1000, reintentoMs = 60 * 1000, ahora = () => Date.now(), log = console.warn } = {}) {
     const cache = new Map();
     const enCurso = new Map();
-    return async function perfilDe(org) {
+    // req: la petición de Express; sin ella Catalyst no puede leer la conexión a la instancia (DbConfigService).
+    return async function perfilDe(org, req = null) {
         const previo = cache.get(org);
         if (previo && ahora() < previo.vence) return previo.perfil;
         if (enCurso.has(org)) return enCurso.get(org);
         const p = (async () => {
             try {
-                const perfil = normalizarPerfil(await cargar(org));
+                const perfil = normalizarPerfil(await cargar(org, req));
                 cache.set(org, { perfil, vence: ahora() + ttlMs, bueno: true });
                 return perfil;
             } catch (error) {
@@ -63,12 +66,12 @@ export function crearFuentePerfil({ cargar, ttlMs = 5 * 60 * 1000, reintentoMs =
 
 let fuentePorOmision = null;
 // Perfil de la instancia del despacho (PrebillApiClient → /config-despacho), con la caché de arriba.
-export async function perfilPorOmision(org) {
+export async function perfilPorOmision(org, req = null) {
     fuentePorOmision ??= crearFuentePerfil({
-        cargar: async o => {
+        cargar: async (o, req) => {
             const { default: PrebillApiClient } = await import('./PrebillApiClient.js');
-            return new PrebillApiClient(o).request('get', '/config-despacho', { timeout: 5000, stage: 'perfil' });
+            return new PrebillApiClient(o, { req }).request('get', '/config-despacho', { timeout: 5000, stage: 'perfil' });
         },
     });
-    return fuentePorOmision(org);
+    return fuentePorOmision(org, req);
 }

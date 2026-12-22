@@ -33,8 +33,8 @@ export function modoDe(org, { modo = process.env.APTUS_AUTH_MODO, orgs = process
     return MODOS.has(perfil?.entrar_con_zoho) ? perfil.entrar_con_zoho : 'apagado';
 }
 // Igual, leyendo el perfil de la instancia (con caché). Si no hay lista en el entorno, consulta el perfil.
-export async function modoDeOrg(org, { modo = process.env.APTUS_AUTH_MODO, orgs = process.env.APTUS_AUTH_ORGS, perfil: perfilDe = perfilPorOmision } = {}) {
-    const perfil = conLista(orgs) || modo === 'apagado' ? null : await perfilDe(org).catch(() => null);
+export async function modoDeOrg(org, { modo = process.env.APTUS_AUTH_MODO, orgs = process.env.APTUS_AUTH_ORGS, perfil: perfilDe = perfilPorOmision, req = null } = {}) {
+    const perfil = conLista(orgs) || modo === 'apagado' ? null : await perfilDe(org, req).catch(() => null);
     return modoDe(org, { modo, orgs, perfil });
 }
 
@@ -160,7 +160,7 @@ export function verificarPase({ modo, orgs, exigirOrgs, funcion, pertenencia = r
         const org = req.path.split('/')[1];
         if (req.method === 'OPTIONS' || !isValidOrganizationId(org)) return next();
         const m = modo ?? process.env.APTUS_AUTH_MODO, o = orgs ?? process.env.APTUS_AUTH_ORGS;
-        const perfil = conLista(o) || m === 'apagado' ? null : await perfilDe(org).catch(() => null);
+        const perfil = conLista(o) || m === 'apagado' ? null : await perfilDe(org, req).catch(() => null);
         const modoActual = modoDe(org, { modo: m, orgs: o, perfil });
         const exigir = exigeEn(org, { modo: m, orgs: o, exigirOrgs, perfil });
         if (modoActual === 'apagado' && !req.get(ENCABEZADO_PASE)) return next();
@@ -209,7 +209,7 @@ export function usarPase(app, opciones) {
         res.set('Cache-Control', 'no-store');
         const permisos = usuario ? permisosActuales() : null;
         const m = opciones?.modo ?? process.env.APTUS_AUTH_MODO, o = opciones?.orgs ?? process.env.APTUS_AUTH_ORGS;
-        const perfil = conLista(o) || m === 'apagado' ? null : await (opciones?.perfil ?? perfilPorOmision)(org).catch(() => null);
+        const perfil = conLista(o) || m === 'apagado' ? null : await (opciones?.perfil ?? perfilPorOmision)(org, req).catch(() => null);
         res.json({ usuario, modo: modoDe(org, { modo: m, orgs: o, perfil }), exige: exigeEn(org, { ...opciones, modo: m, orgs: o, perfil }), pantallas: pantallasVisibles(permisos), permisos });
     });
 }
