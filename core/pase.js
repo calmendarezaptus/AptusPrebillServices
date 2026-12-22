@@ -98,17 +98,22 @@ export async function revisarPertenencia(org, uid, { http = axios, auth = new Au
 export const _olvidarPertenencias = () => memoria.clear();
 
 // ── Permisos por rol de Books (el rol viaja en el pase: user_role de Books) ──
-// Solo se restringen los roles de esta tabla; cualquier otro rol conserva acceso completo. Por función:
-//   'todo' | 'lectura' (solo GET) | { excepto: [[método, /ruta sin la organización/]] }. Función no listada: sin acceso.
+// Solo se restringen los roles de esta tabla; cualquier otro rol conserva acceso completo. Es la única tabla: la usan
+// las funciones para bloquear y el menú de Inicio (vía GET /:org/auth/yo) para mostrar solo lo permitido.
+//   funciones: 'todo' | 'lectura' (solo GET) | { excepto: [[método, /ruta sin la organización/]] }. No listada: sin acceso.
+//   pantallas: ids del menú de Inicio (UniversalAptusHome/src/lib/pantallas.ts) que el rol ve.
 // GET /:org/auth/yo siempre se permite (la pantalla muestra quién entró).
 const RUTA_REEMBOLSO = /^\/gastos\/[^/]+\/reembolso\/?$/;
 export const PERMISOS_ROL = {
     // Timekeeper (Carlos, 2026-12-21): capturas y calendarios de tiempos, gastos y honorarios fijos, y el calendario general.
     timekeeper: {
-        time_entry_services: 'todo',
-        expense_services: { excepto: [['POST', RUTA_REEMBOLSO], ['DELETE', RUTA_REEMBOLSO]] },
-        fixed_fee_services: { excepto: [['POST', /^\/igualas\/generar\/?$/]] },
-        aptus_overview_services: 'lectura',
+        funciones: {
+            time_entry_services: 'todo',
+            expense_services: { excepto: [['POST', RUTA_REEMBOLSO], ['DELETE', RUTA_REEMBOLSO]] },
+            fixed_fee_services: { excepto: [['POST', /^\/igualas\/generar\/?$/]] },
+            aptus_overview_services: 'lectura',
+        },
+        pantallas: ['tiempo', 'gasto', 'fijo', 'cal-general', 'cal-tiempos', 'cal-gastos', 'cal-fijos'],
     },
 };
 export const normalizarRol = rol => String(rol ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -116,11 +121,24 @@ export function rolPermite(rol, funcion, metodo, ruta) {
     const reglas = PERMISOS_ROL[normalizarRol(rol)];
     if (!reglas) return true;
     if (metodo === 'GET' && /^\/auth\/yo\/?$/.test(ruta)) return true;
-    const regla = funcion ? reglas[funcion] : null;
+    const regla = funcion ? reglas.funciones[funcion] : null;
     if (!regla) return false;
     if (regla === 'todo') return true;
     if (regla === 'lectura') return metodo === 'GET' || metodo === 'HEAD';
     return !regla.excepto.some(([m, re]) => m === metodo && re.test(ruta));
+}
+
+// Pantallas del menú que ve el rol, o null si el rol no está restringido (ve todas).
+export function pantallasDeRol(rol) {
+    const reglas = PERMISOS_ROL[normalizarRol(rol)];
+    return reglas ? [...reglas.pantallas] : null;
+}
+
+// ¿Se exige el pase en esta organización? (modo exigir y la organización en APTUS_AUTH_EXIGIR_ORGS)
+export function exigeEn(org, { modo, orgs, exigirOrgs } = {}) {
+    const modoActual = modoDe(org, { modo: modo ?? process.env.APTUS_AUTH_MODO, orgs: orgs ?? process.env.APTUS_AUTH_ORGS });
+    const exigidas = lista(exigirOrgs ?? process.env.APTUS_AUTH_EXIGIR_ORGS);
+    return modoActual === 'exigir' && (exigidas.includes('*') || exigidas.includes(org));
 }
 
 function falla(status, message) {
@@ -143,8 +161,7 @@ export function verificarPase({ modo, orgs, exigirOrgs, funcion, pertenencia = r
         const org = req.path.split('/')[1];
         if (req.method === 'OPTIONS' || !isValidOrganizationId(org)) return next();
         const modoActual = modoDe(org, { modo: modo ?? process.env.APTUS_AUTH_MODO, orgs: orgs ?? process.env.APTUS_AUTH_ORGS });
-        const exigidas = lista(exigirOrgs ?? process.env.APTUS_AUTH_EXIGIR_ORGS);
-        const exigir = modoActual === 'exigir' && (exigidas.includes('*') || exigidas.includes(org));
+        const exigir = exigeEn(org, { modo, orgs, exigirOrgs });
 
         const texto = req.get(ENCABEZADO_PASE);
         let r = texto ? leerPase(texto) : { ok: false, motivo: 'sin_pase' };
@@ -175,9 +192,11 @@ export function verificarPase({ modo, orgs, exigirOrgs, funcion, pertenencia = r
 // Monta el verificador y GET /:organizationId/auth/yo. Va justo después de express.json(), antes de las rutas.
 export function usarPase(app, opciones) {
     app.use(verificarPase(opciones));
+    // { usuario, modo, exige, pantallas }: pantallas = ids del menú permitidos al rol, o null si ve todas.
     app.get('/:organizationId/auth/yo', (req, res) => {
-        const modo = modoDe(req.params.organizationId);
+        const org = req.params.organizationId;
+        const usuario = usuarioActual();
         res.set('Cache-Control', 'no-store');
-        res.json({ usuario: usuarioActual(), modo });
+        res.json({ usuario, modo: modoDe(org), exige: exigeEn(org, opciones), pantallas: usuario ? pantallasDeRol(usuario.rol) : null });
     });
 }
