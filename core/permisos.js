@@ -173,13 +173,17 @@ export const ALCANCES = ['propio', 'todos'];
 const CAPTURAS = { tiempo: M, 'cal-tiempos': M, gasto: M, 'cal-gastos': M, fijo: M, 'cal-fijos': M, 'cal-general': L };
 export const TABLA_FIJA = Object.freeze({
     roles: [
-        { rol_id: '', rol_nombre: 'Timekeeper', alias: ['timesheetstaff', 'timesheet staff'], alcance: 'propio', pantallas: CAPTURAS, acciones: {} },
+        // Equivalencias con los roles reales de Books (Carlos, 2026-12-23): staff (Ríos Legal), Captura de Tiempos (EC Legal).
+        { rol_id: '', rol_nombre: 'Timekeeper', alias: ['timesheetstaff', 'staff', 'Captura de Tiempos'], alcance: 'propio', pantallas: CAPTURAS, acciones: {} },
         { rol_id: '', rol_nombre: 'Capturista', alcance: 'todos', pantallas: CAPTURAS, acciones: {} },
+        // Captura más WIP e Ingresos en lectura (EC Legal).
+        { rol_id: '', rol_nombre: 'Reportes y Captura de Tiempos', alcance: 'propio', pantallas: { ...CAPTURAS, wip: L, ingresos: L }, acciones: {} },
     ],
 });
 
 export const normalizarRol = rol => String(rol ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-const ADMINISTRADORES = new Set(['admin', 'administrator', 'administrador', 'firmadmin', 'adminfirm', 'administradordeldespacho', 'administradordespacho']);
+// Ven todo: admin, Administrator, Admin Firm, Firm Administrator (y variantes en español).
+const ADMINISTRADORES = new Set(['admin', 'administrator', 'administrador', 'firmadmin', 'adminfirm', 'firmadministrator', 'administratorfirm', 'administradordeldespacho', 'administradordespacho']);
 export const esAdministrador = rol => ADMINISTRADORES.has(normalizarRol(rol));
 
 // Permisos del usuario { pantallas: {clave: nivel}, acciones: {clave: bool}, alcance }, o null si no tiene restricción
