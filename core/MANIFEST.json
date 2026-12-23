@@ -5,8 +5,9 @@
     "DbConfigService.js": "fcd639d05b57c26a6f6d1c72318104b193874f0852ade854dc1a85253e66d55e",
     "PrebillApiClient.js": "370c64fbfaba2961bd39dd34a7cb41024da7b8a7cbcbd46a339f9f0c1eea5bb4",
     "catalogs.js": "abc8bfedae26f973256358cdfba36c9216264722d8f2139a35d1ed4583cf4e46",
+    "excepciones.js": "ec3bb047907553fe7e98de5b919c97c03bb5460839eaeb0d6acde3a27b82471e",
     "http.js": "635c6a13207bbe2789096ef0b5b7375203b76954c91eacca48fb3f6b724a1a29",
-    "pase.js": "c0e34d35a846f45ab24edcb6bb810ffb5e87dcdcf85fcafe905f75c8149ac501",
+    "pase.js": "9d924500f97ab40c68c9247139c97eb9c96ceeb7dc6fb4b635eb4232622b7382",
     "perfil.js": "dd7de79e89c645c59282cc00c5c064fefeea28bac94d080bcdf552642d8c08ea",
     "permisos.js": "45ce268b13ec34382e6e60b80ccb345e2a639aea69a8eb1504e14f9e2f0e5ec7"
   }

@@ -5,6 +5,7 @@ import AuthService from './AuthService.js';
 import { isValidOrganizationId, sendError } from './http.js';
 import { crearFuentePermisos, esAdministrador, pantallasVisibles, permisosDelRol, rutaPermitida, TABLA_FIJA } from './permisos.js';
 import { perfilPorOmision } from './perfil.js';
+import { EXCEPCIONES_PERFIL } from './excepciones.js';
 
 // "Entrar con Zoho" (docs/DISENO_AUTH_ZOHO.md). El pase lo firma solo aptus_settings_services (/auth/callback)
 // con su llave privada Ed25519; aquí solo están las llaves públicas, así que ninguna función puede fabricar pases.
@@ -19,21 +20,23 @@ const MODOS = new Set(['apagado', 'observar', 'exigir']);
 export const MODO_POR_OMISION = 'exigir';
 // Modo de "Entrar con Zoho" de cada despacho: sale del perfil de su instancia (perfil.entrar_con_zoho, en
 // /config-despacho; src/perfil.js). Sin dato (o si el perfil no responde), exigir: el estándar para todos los
-// despachos es entrar con Zoho (Carlos, 2026-12-23); el perfil solo pone excepciones. Ningún despacho está escrito
-// en el código.
+// despachos es entrar con Zoho (Carlos, 2026-12-23); el perfil solo pone excepciones. Si el perfil no trae el dato,
+// se usa src/excepciones.js (datos, no código). Ningún despacho está escrito en el código.
 //   APTUS_AUTH_MODO=apagado: interruptor general, apaga todos.
 //   APTUS_AUTH_ORGS (si la función lo define): reemplaza al perfil con el esquema anterior: esas organizaciones en
 //   APTUS_AUTH_MODO (observar por omisión) y exigir solo en APTUS_AUTH_EXIGIR_ORGS. Sirve para pruebas o emergencias.
 const lista = v => String(v ?? '').split(',').map(x => x.trim()).filter(Boolean);
 const conLista = orgs => lista(orgs).length > 0;
-export function modoDe(org, { modo = process.env.APTUS_AUTH_MODO, orgs = process.env.APTUS_AUTH_ORGS, perfil = null } = {}) {
+export function modoDe(org, { modo = process.env.APTUS_AUTH_MODO, orgs = process.env.APTUS_AUTH_ORGS, perfil = null, excepciones = EXCEPCIONES_PERFIL } = {}) {
     if (modo === 'apagado') return 'apagado';
     if (conLista(orgs)) {
         const activas = lista(orgs);
         if (!activas.includes('*') && !activas.includes(org)) return 'apagado';
         return MODOS.has(modo) ? modo : 'observar';
     }
-    return MODOS.has(perfil?.entrar_con_zoho) ? perfil.entrar_con_zoho : MODO_POR_OMISION;
+    if (MODOS.has(perfil?.entrar_con_zoho)) return perfil.entrar_con_zoho;
+    const excepcion = excepciones?.[org]?.entrar_con_zoho;
+    return MODOS.has(excepcion) ? excepcion : MODO_POR_OMISION;
 }
 // Igual, leyendo el perfil de la instancia (con caché). Si no hay lista en el entorno, consulta el perfil.
 export async function modoDeOrg(org, { modo = process.env.APTUS_AUTH_MODO, orgs = process.env.APTUS_AUTH_ORGS, perfil: perfilDe = perfilPorOmision, req = null } = {}) {
