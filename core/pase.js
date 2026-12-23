@@ -16,8 +16,11 @@ export const VIGENCIA_PASE_S = 8 * 3600;
 export const ENCABEZADO_PASE = 'x-aptus-pase';
 const PERTENENCIA_MS = 10 * 60 * 1000;
 const MODOS = new Set(['apagado', 'observar', 'exigir']);
+export const MODO_POR_OMISION = 'exigir';
 // Modo de "Entrar con Zoho" de cada despacho: sale del perfil de su instancia (perfil.entrar_con_zoho, en
-// /config-despacho; src/perfil.js). Sin dato, apagado. Ningún despacho está escrito en el código.
+// /config-despacho; src/perfil.js). Sin dato (o si el perfil no responde), exigir: el estándar para todos los
+// despachos es entrar con Zoho (Carlos, 2026-12-23); el perfil solo pone excepciones. Ningún despacho está escrito
+// en el código.
 //   APTUS_AUTH_MODO=apagado: interruptor general, apaga todos.
 //   APTUS_AUTH_ORGS (si la función lo define): reemplaza al perfil con el esquema anterior: esas organizaciones en
 //   APTUS_AUTH_MODO (observar por omisión) y exigir solo en APTUS_AUTH_EXIGIR_ORGS. Sirve para pruebas o emergencias.
@@ -30,7 +33,7 @@ export function modoDe(org, { modo = process.env.APTUS_AUTH_MODO, orgs = process
         if (!activas.includes('*') && !activas.includes(org)) return 'apagado';
         return MODOS.has(modo) ? modo : 'observar';
     }
-    return MODOS.has(perfil?.entrar_con_zoho) ? perfil.entrar_con_zoho : 'apagado';
+    return MODOS.has(perfil?.entrar_con_zoho) ? perfil.entrar_con_zoho : MODO_POR_OMISION;
 }
 // Igual, leyendo el perfil de la instancia (con caché). Si no hay lista en el entorno, consulta el perfil.
 export async function modoDeOrg(org, { modo = process.env.APTUS_AUTH_MODO, orgs = process.env.APTUS_AUTH_ORGS, perfil: perfilDe = perfilPorOmision, req = null } = {}) {

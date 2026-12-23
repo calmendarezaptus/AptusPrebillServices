@@ -1,3 +1,5 @@
+// Estas pruebas llaman las rutas sin sesión: el interruptor general apaga "Entrar con Zoho" (el estándar es exigir).
+process.env.APTUS_AUTH_MODO = 'apagado';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import app, { CATALOGS } from '../index.js';

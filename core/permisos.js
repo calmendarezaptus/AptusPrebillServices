@@ -160,34 +160,51 @@ export const RUTAS = {
     ],
 };
 
-// Tabla fija: se usa si la instancia no tiene permisos configurados o nunca respondió la consulta.
-// Timekeeper (Carlos, 2026-12-21): capturas y calendarios de tiempos, gastos y honorarios fijos; calendario general en lectura.
+// Alcance de las capturas (tiempos, gastos y honorarios fijos): 'propio' = solo a nombre del abogado enlazado al
+// usuario (salvo la captura para varios abogados); 'todos' = a nombre de cualquier abogado. Sin dato, 'todos'.
+export const ALCANCES = ['propio', 'todos'];
+
+// Tabla fija, general para todos los despachos: se usa si la instancia no tiene permisos configurados o nunca
+// respondió la consulta. Roles (Carlos, 2026-12-21 y 2026-12-22):
+//   Timekeeper: capturas y calendarios de tiempos, gastos y honorarios fijos, solo a su nombre; calendario general en lectura.
+//   Capturista: lo mismo a nombre de cualquier abogado; revisa y corrige las capturas de todos.
+//   Admin / Firm admin (y el administrador de Books): sin restricción (ver ADMINISTRADORES).
+// alias: otros nombres del mismo rol en Books (p. ej. el rol de sistema timesheetstaff).
+const CAPTURAS = { tiempo: M, 'cal-tiempos': M, gasto: M, 'cal-gastos': M, fijo: M, 'cal-fijos': M, 'cal-general': L };
 export const TABLA_FIJA = Object.freeze({
-    roles: [{
-        rol_id: '', rol_nombre: 'Timekeeper',
-        pantallas: { tiempo: M, 'cal-tiempos': M, gasto: M, 'cal-gastos': M, fijo: M, 'cal-fijos': M, 'cal-general': L },
-        acciones: {},
-    }],
+    roles: [
+        { rol_id: '', rol_nombre: 'Timekeeper', alias: ['timesheetstaff', 'timesheet staff'], alcance: 'propio', pantallas: CAPTURAS, acciones: {} },
+        { rol_id: '', rol_nombre: 'Capturista', alcance: 'todos', pantallas: CAPTURAS, acciones: {} },
+    ],
 });
 
 export const normalizarRol = rol => String(rol ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-const ADMINISTRADORES = new Set(['admin', 'administrator', 'administrador']);
+const ADMINISTRADORES = new Set(['admin', 'administrator', 'administrador', 'firmadmin', 'adminfirm', 'administradordeldespacho', 'administradordespacho']);
 export const esAdministrador = rol => ADMINISTRADORES.has(normalizarRol(rol));
 
-// Permisos del usuario { pantallas: {clave: nivel}, acciones: {clave: bool} }, o null si no tiene restricción
-// (administrador, o rol que no está en la tabla). Busca por rol_id de Books y, si no, por nombre normalizado.
+// Permisos del usuario { pantallas: {clave: nivel}, acciones: {clave: bool}, alcance }, o null si no tiene restricción
+// (administrador). Busca por rol_id de Books y, si no, por nombre normalizado. Un rol que no está en la tabla no ve
+// nada: por ahora solo hay tres niveles (Admin / Firm admin, Timekeeper y Capturista; Carlos, 2026-12-23).
 export function permisosDelRol(tabla, { rol, rol_id } = {}) {
     if (esAdministrador(rol)) return null;
     const roles = Array.isArray(tabla?.roles) ? tabla.roles : [];
     const id = String(rol_id ?? '');
     const encontrado = (id && roles.find(x => String(x?.rol_id ?? '') === id))
-        || roles.find(x => normalizarRol(x?.rol_nombre) && normalizarRol(x?.rol_nombre) === normalizarRol(rol));
-    if (!encontrado) return null;
+        || roles.find(x => [x?.rol_nombre, ...(Array.isArray(x?.alias) ? x.alias : [])]
+            .some(n => normalizarRol(n) && normalizarRol(n) === normalizarRol(rol)));
     const pantallas = {}, acciones = {};
+    if (!encontrado) {
+        for (const p of PANTALLAS) pantallas[p] = 'no';
+        for (const a of ACCIONES) acciones[a] = false;
+        return { pantallas, acciones, alcance: 'propio', sin_rol: true };
+    }
     for (const p of PANTALLAS) pantallas[p] = NIVELES.includes(encontrado.pantallas?.[p]) ? encontrado.pantallas[p] : 'no';
     for (const a of ACCIONES) acciones[a] = encontrado.acciones?.[a] === true;
-    return { pantallas, acciones };
+    return { pantallas, acciones, alcance: ALCANCES.includes(encontrado.alcance) ? encontrado.alcance : 'todos' };
 }
+
+// ¿Captura solo a su nombre? (rol con alcance 'propio'). Sin restricción, no.
+export const soloPropio = permisos => permisos?.alcance === 'propio';
 
 // Claves del menú que el usuario ve (nivel distinto de "no"), o null si ve todas.
 export const pantallasVisibles = permisos => permisos ? PANTALLAS.filter(p => permisos.pantallas[p] !== 'no') : null;
